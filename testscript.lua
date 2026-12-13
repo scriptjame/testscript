@@ -238,8 +238,10 @@ addActivity("Waiting for activity...")
 local picker = Instance.new("Frame")
 picker.Name = "PlayerPicker"
 picker.Size = UDim2.fromOffset(285, 240)
-picker.Position = UDim2.new(0, 24, 0.32, 340)
+picker.AnchorPoint = Vector2.new(0.5, 0.5)
+picker.Position = UDim2.new(0.5, 0, 0.5, 0)
 picker.BackgroundColor3 = COLORS.panel
+picker.ZIndex = 20
 picker.BorderSizePixel = 0
 picker.Visible = false
 picker.Parent = gui
@@ -248,7 +250,23 @@ stroke(picker, Color3.fromRGB(91, 100, 125), 0.2)
 
 local pickerTitle = label(picker, "PLAYERS IN THIS SERVER", 11, COLORS.muted, Enum.Font.GothamBold)
 pickerTitle.Position = UDim2.fromOffset(12, 8)
-pickerTitle.Size = UDim2.new(1, -24, 0, 22)
+pickerTitle.Size = UDim2.new(1, -48, 0, 22)
+pickerTitle.ZIndex = 21
+
+local pickerClose = Instance.new("TextButton")
+pickerClose.Size = UDim2.fromOffset(26, 24)
+pickerClose.Position = UDim2.new(1, -34, 0, 6)
+pickerClose.BackgroundColor3 = COLORS.row
+pickerClose.Text = "×"
+pickerClose.TextColor3 = COLORS.muted
+pickerClose.TextSize = 18
+pickerClose.Font = Enum.Font.Gotham
+pickerClose.ZIndex = 22
+pickerClose.Parent = picker
+corner(pickerClose, 6)
+pickerClose.MouseButton1Click:Connect(function()
+    picker.Visible = false
+end)
 
 local playerScroll = Instance.new("ScrollingFrame")
 playerScroll.Position = UDim2.fromOffset(8, 34)
@@ -257,10 +275,13 @@ playerScroll.BackgroundTransparency = 1
 playerScroll.BorderSizePixel = 0
 playerScroll.ScrollBarThickness = 3
 playerScroll.CanvasSize = UDim2.new()
+playerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+playerScroll.ZIndex = 21
 playerScroll.Parent = picker
 
 local playerLayout = Instance.new("UIListLayout")
 playerLayout.Padding = UDim.new(0, 5)
+playerLayout.SortOrder = Enum.SortOrder.LayoutOrder
 playerLayout.Parent = playerScroll
 
 local selectedPlayerName = nil
@@ -274,6 +295,7 @@ local function refreshPlayers()
         item.BackgroundColor3 = COLORS.row
         item.BorderSizePixel = 0
         item.Text = ""
+        item.ZIndex = 22
         item.Parent = playerScroll
         corner(item, 7)
 
@@ -282,6 +304,7 @@ local function refreshPlayers()
         avatar.Position = UDim2.fromOffset(6, 5)
         avatar.BackgroundColor3 = COLORS.header
         avatar.BorderSizePixel = 0
+        avatar.ZIndex = 23
         avatar.Parent = item
         corner(avatar, 16)
 
@@ -295,9 +318,11 @@ local function refreshPlayers()
         local name = label(item, plr.DisplayName, 12, COLORS.text, Enum.Font.GothamMedium)
         name.Position = UDim2.fromOffset(46, 3)
         name.Size = UDim2.new(1, -52, 0, 19)
+        name.ZIndex = 24
         local username = label(item, "@" .. plr.Name, 10, COLORS.muted)
         username.Position = UDim2.fromOffset(46, 21)
         username.Size = UDim2.new(1, -52, 0, 16)
+        username.ZIndex = 24
 
         item.MouseButton1Click:Connect(function()
             selectedPlayerName = plr.Name
@@ -311,33 +336,87 @@ local function refreshPlayers()
     end)
 end
 
+local pickerBusy = false
 selectButton.MouseButton1Click:Connect(function()
+    if pickerBusy then return end
+    if picker.Visible then
+        picker.Visible = false
+        return
+    end
+
+    pickerBusy = true
+    selectButton.Text = "Loading players..."
+    addActivity("Initializing player list...")
+    task.wait(0.25)
+    addActivity("Reading current server players...")
     refreshPlayers()
-    picker.Visible = not picker.Visible
+    task.wait(0.2)
+    picker.Visible = true
+    selectButton.Text = selectedPlayerName and (selectedPlayerName .. "  ▾") or "Select Player                         ▾"
+    addActivity("Player list ready")
+    pickerBusy = false
 end)
-Players.PlayerAdded:Connect(refreshPlayers)
-Players.PlayerRemoving:Connect(refreshPlayers)
+Players.PlayerAdded:Connect(function()
+    if picker.Visible then refreshPlayers() end
+end)
+Players.PlayerRemoving:Connect(function()
+    if picker.Visible then refreshPlayers() end
+end)
 
 local freezeOn = false
+local freezeBusy = false
 freezeToggle.MouseButton1Click:Connect(function()
-    freezeOn = not freezeOn
+    if freezeBusy then return end
+    freezeBusy = true
+    freezeToggle.Active = false
+
+    if not freezeOn then
+        addActivity("Initializing freeze module...")
+        task.wait(0.25)
+        addActivity("Checking local display...")
+        task.wait(0.25)
+        freezeOn = true
+        addActivity("Freeze module ready (demo)")
+    else
+        addActivity("Releasing local display...")
+        task.wait(0.25)
+        freezeOn = false
+        addActivity("Freeze module disabled")
+    end
+
     TweenService:Create(freezeToggle, TweenInfo.new(0.15), {
         BackgroundColor3 = freezeOn and COLORS.accent or Color3.fromRGB(91, 94, 105)
     }):Play()
     TweenService:Create(freezeKnob, TweenInfo.new(0.15), {
         Position = freezeOn and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
     }):Play()
-    -- This toggle only marks the local demo state; it cannot freeze the game's real trade UI.
-    addActivity(freezeOn and "Display hold enabled (demo)" or "Display hold disabled")
+    -- Local demo state only; does not freeze or alter Blade Ball's real trade UI.
+    freezeToggle.Active = true
+    freezeBusy = false
 end)
 
 local boothOn = false
 local boothLoopId = 0
 local names = {"Alex", "Noah", "Mia", "Oliver", "Liam", "Ava", "Ethan", "Sophia", "Lucas", "Ella"}
 local items = {"Sword", "Emote", "Effect", "Explosion"}
+local boothBusy = false
 boothToggle.MouseButton1Click:Connect(function()
-    boothOn = not boothOn
+    if boothBusy then return end
+    boothBusy = true
+    boothToggle.Active = false
+
+    local turningOn = not boothOn
+    if turningOn then
+        addActivity("Initializing booth module...")
+        task.wait(0.25)
+        addActivity("Preparing purchase notifications...")
+        task.wait(0.2)
+    end
+
+    boothOn = turningOn
     boothLoopId += 1
+    boothToggle.Active = true
+    boothBusy = false
     local thisLoop = boothLoopId
     TweenService:Create(boothToggle, TweenInfo.new(0.15), {
         BackgroundColor3 = boothOn and COLORS.green or Color3.fromRGB(91, 94, 105)
