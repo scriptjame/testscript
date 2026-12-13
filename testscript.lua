@@ -445,9 +445,36 @@ local items = {"Sword", "Emote", "Effect", "Explosion"}
 local boothBusy = false
 local boothModels = {}
 
--- Local-only visitor avatars. These are client-created display models, not real players.
--- The player's current position is used as a safe stand-in for the booth location because
--- this standalone LocalScript has no trusted reference to a real Blade Ball booth.
+-- Find a nearby world object whose name contains "booth". This is a best-effort
+-- local visual locator; Blade Ball may rename or stream booth objects differently.
+local function findBoothPosition()
+    local character = LocalPlayer.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+
+    local bestPosition, bestScore = nil, math.huge
+    for _, object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("Model") and string.find(string.lower(object.Name), "booth", 1, true) then
+            local ok, pivot = pcall(function() return object:GetPivot() end)
+            if ok then
+                local distance = (pivot.Position - root.Position).Magnitude
+                local score = distance - (string.lower(object.Name) == "booth" and 1000 or 0)
+                if distance < 250 and score < bestScore then
+                    bestScore = score
+                    bestPosition = pivot.Position
+                end
+            end
+        elseif object:IsA("BasePart") and string.find(string.lower(object.Name), "booth", 1, true) then
+            local distance = (object.Position - root.Position).Magnitude
+            if distance < 250 and distance < bestScore then
+                bestScore = distance
+                bestPosition = object.Position
+            end
+        end
+    end
+    return bestPosition
+end
+
 local function clearBoothVisitors()
     for _, model in ipairs(boothModels) do
         if model and model.Parent then model:Destroy() end
@@ -455,14 +482,42 @@ local function clearBoothVisitors()
     table.clear(boothModels)
 end
 
-local function makeBuyerName()
-    return "Buyer_" .. tostring(math.random(1200, 9899))
+local function getServerVisitors()
+    local visitors = {}
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            table.insert(visitors, player)
+        end
+    end
+    table.sort(visitors, function(a, b) return a.Name < b.Name end)
+    return visitors
 end
 
-local function spawnLocalBuyer(index, total)
+local function animateModelTo(model, targetCFrame)
+    local pivotValue = Instance.new("CFrameValue")
+    pivotValue.Value = model:GetPivot()
+    local changedConnection = pivotValue:GetPropertyChangedSignal("Value"):Connect(function()
+        if model.Parent then model:PivotTo(pivotValue.Value) end
+    end)
+    local start = pivotValue.Value
+    local middlePosition = (start.Position + targetCFrame.Position) / 2 + Vector3.new(0, 5, 0)
+    local middle = CFrame.lookAt(middlePosition, targetCFrame.Position)
+    local first = TweenService:Create(pivotValue, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Value = middle})
+    first:Play()
+    first.Completed:Wait()
+    if model.Parent then
+        local second = TweenService:Create(pivotValue, TweenInfo.new(1.0, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {Value = targetCFrame})
+        second:Play()
+        second.Completed:Wait()
+    end
+    changedConnection:Disconnect()
+    pivotValue:Destroy()
+end
+
+local function spawnLocalBuyer(player, index, total, boothPosition)
     task.spawn(function()
         local ok, model = pcall(function()
-            return Players:CreateHumanoidModelFromUserIdAsync(LocalPlayer.UserId)
+            return Players:CreateHumanoidModelFromUserIdAsync(player.UserId)
         end)
         if not ok or not model or not boothOn or not gui.Parent then
             if model then model:Destroy() end
@@ -471,19 +526,15 @@ local function spawnLocalBuyer(index, total)
 
         local character = LocalPlayer.Character
         local root = character and character:FindFirstChild("HumanoidRootPart")
-        if not root then
-            model:Destroy()
-            return
-        end
+        if not root then model:Destroy() return end
 
-        local buyerName = makeBuyerName()
-        model.Name = "LocalSimulated_" .. buyerName
+        model.Name = "LocalVisualVisitor_" .. player.Name
         model.Parent = workspace
-
-        local angle = ((index - 1) / total) * math.pi * 2
-        local radius = 5.5
-        local offset = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
-        model:PivotTo(CFrame.new(root.Position + offset, root.Position))
+        local angle = ((index - 1) / math.max(total, 1)) * math.pi * 2
+        local radius = 3.2
+        local destination = boothPosition + Vector3.new(math.cos(angle) * radius, 1.5, math.sin(angle) * radius)
+        local startPosition = root.Position + Vector3.new(math.random(-3, 3), 1.5, math.random(-3, 3))
+        model:PivotTo(CFrame.lookAt(startPosition, destination))
 
         for _, descendant in ipairs(model:GetDescendants()) do
             if descendant:IsA("BasePart") then
@@ -496,12 +547,19 @@ local function spawnLocalBuyer(index, total)
             end
         end
 
+        local humanoid = model:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.DisplayName = player.DisplayName
+            humanoid.NameDisplayDistance = 0
+            humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+        end
+
         local head = model:FindFirstChild("Head")
         if head then
             local tag = Instance.new("BillboardGui")
-            tag.Name = "LocalSimulationTag"
-            tag.Size = UDim2.fromOffset(130, 26)
-            tag.StudsOffset = Vector3.new(0, 2.5, 0)
+            tag.Name = "LocalVisualTag"
+            tag.Size = UDim2.fromOffset(155, 38)
+            tag.StudsOffset = Vector3.new(0, 2.7, 0)
             tag.AlwaysOnTop = true
             tag.Adornee = head
             tag.Parent = head
@@ -509,23 +567,25 @@ local function spawnLocalBuyer(index, total)
             local tagText = Instance.new("TextLabel")
             tagText.Size = UDim2.fromScale(1, 1)
             tagText.BackgroundColor3 = COLORS.panel
-            tagText.BackgroundTransparency = 0.12
-            tagText.Text = "SIM  •  " .. buyerName
+            tagText.BackgroundTransparency = 0.08
+            tagText.Text = "SIM • " .. player.DisplayName .. "\n@" .. player.Name
             tagText.TextColor3 = COLORS.text
             tagText.TextSize = 10
             tagText.Font = Enum.Font.GothamBold
+            tagText.TextWrapped = true
             tagText.Parent = tag
             corner(tagText, 6)
         end
 
         table.insert(boothModels, model)
-        addActivity(buyerName .. " arrived at your local booth (simulated)")
+        animateModelTo(model, CFrame.lookAt(destination, boothPosition))
+        if boothOn and model.Parent then
+            addActivity(player.DisplayName .. " ( @" .. player.Name .. " ) arrived at booth [SIM]")
+        end
     end)
 end
 
--- Replace with an audio asset you own or are permitted to use if this one is unavailable.
 local PURCHASE_SOUND_ID = "rbxassetid://13114759"
-
 local function playPurchaseSound()
     if PURCHASE_SOUND_ID == "" then return end
     local sound = Instance.new("Sound")
@@ -534,12 +594,8 @@ local function playPurchaseSound()
     sound.Volume = 0.4
     sound.Parent = SoundService
     sound:Play()
-    sound.Ended:Connect(function()
-        sound:Destroy()
-    end)
-    task.delay(8, function()
-        if sound.Parent then sound:Destroy() end
-    end)
+    sound.Ended:Connect(function() sound:Destroy() end)
+    task.delay(8, function() if sound.Parent then sound:Destroy() end end)
 end
 
 boothToggle.MouseButton1Click:Connect(function()
@@ -563,26 +619,50 @@ boothToggle.MouseButton1Click:Connect(function()
 
     if boothOn then
         clearBoothVisitors()
-        addActivity("Purchase Booth simulation started")
-        addActivity("Creating local visitor avatars near your position...")
-        local visitorCount = 4
-        for index = 1, visitorCount do
-            spawnLocalBuyer(index, visitorCount)
+        local visitors = getServerVisitors()
+        local boothPosition = findBoothPosition()
+        if not boothPosition then
+            local character = LocalPlayer.Character
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+            boothPosition = root and (root.Position + root.CFrame.LookVector * 12) or nil
+            addActivity("Booth object not detected; using a local spot in front of you")
+        else
+            addActivity("Local booth target detected")
+        end
+
+        if not boothPosition then
+            addActivity("Cannot create visitors: character position unavailable")
+            boothOn = false
+            boothToggle.BackgroundColor3 = Color3.fromRGB(91, 94, 105)
+            boothKnob.Position = UDim2.fromOffset(3, 3)
+            return
+        end
+
+        if #visitors == 0 then
+            addActivity("No other players in this server to mirror as local visual visitors")
+        else
+            addActivity("Sending local visual visitors toward your booth...")
+            local visitorCount = math.min(#visitors, 6)
+            for index = 1, visitorCount do
+                spawnLocalBuyer(visitors[index], index, visitorCount, boothPosition)
+            end
         end
 
         task.spawn(function()
             while boothOn and boothLoopId == thisLoop and gui.Parent do
                 task.wait(math.random(4, 7))
                 if not boothOn or boothLoopId ~= thisLoop or not gui.Parent then break end
-
-                local buyer = makeBuyerName()
-                local item = items[math.random(1, #items)]
-                addActivity(buyer .. " purchased " .. item .. " (simulated)")
-                playPurchaseSound()
+                local currentVisitors = getServerVisitors()
+                if #currentVisitors > 0 then
+                    local buyer = currentVisitors[math.random(1, #currentVisitors)]
+                    local item = items[math.random(1, #items)]
+                    addActivity(buyer.DisplayName .. " ( @" .. buyer.Name .. " ) purchased " .. item .. " [SIM]")
+                    playPurchaseSound()
+                end
             end
         end)
     else
-        addActivity("Purchase Booth simulation stopped")
+        addActivity("Purchase Booth visual simulation stopped")
         clearBoothVisitors()
     end
 end)
