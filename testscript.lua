@@ -445,34 +445,90 @@ local items = {"Sword", "Emote", "Effect", "Explosion"}
 local boothBusy = false
 local boothModels = {}
 
--- Find a nearby world object whose name contains "booth". This is a best-effort
--- local visual locator; Blade Ball may rename or stream booth objects differently.
-local function findBoothPosition()
+-- Identify ONLY a booth that visibly belongs to the local player.
+-- If ownership cannot be confirmed, do not guess another player's booth.
+local function textMatchesLocalPlayer(value)
+    local text = string.lower(tostring(value or ""))
+    local username = string.lower(LocalPlayer.Name)
+    local displayName = string.lower(LocalPlayer.DisplayName)
+    return (username ~= "" and string.find(text, username, 1, true) ~= nil)
+        or (displayName ~= "" and string.find(text, displayName, 1, true) ~= nil)
+end
+
+local function boothBelongsToLocalPlayer(booth)
+    local ownerKeys = {"owner", "ownername", "ownerusername", "playername", "boothowner", "userid", "owneruserid"}
+    for _, key in ipairs(ownerKeys) do
+        local value = booth:GetAttribute(key)
+        if value ~= nil then
+            if tostring(value) == tostring(LocalPlayer.UserId) or textMatchesLocalPlayer(value) then
+                return true
+            end
+        end
+    end
+
+    for _, child in ipairs(booth:GetDescendants()) do
+        local lowerName = string.lower(child.Name)
+        if child:IsA("StringValue") or child:IsA("ObjectValue") or child:IsA("IntValue") or child:IsA("NumberValue") then
+            if string.find(lowerName, "owner", 1, true) or string.find(lowerName, "player", 1, true) or string.find(lowerName, "user", 1, true) then
+                local value = child.Value
+                if typeof(value) == "Instance" then
+                    if value == LocalPlayer or value.Name == LocalPlayer.Name then return true end
+                elseif tostring(value) == tostring(LocalPlayer.UserId) or textMatchesLocalPlayer(value) then
+                    return true
+                end
+            end
+        elseif child:IsA("TextLabel") or child:IsA("TextButton") then
+            if textMatchesLocalPlayer(child.Text) then return true end
+        end
+    end
+
+    return textMatchesLocalPlayer(booth.Name)
+end
+
+local function findOwnedBooth()
     local character = LocalPlayer.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if not root then return nil end
 
-    local bestPosition, bestScore = nil, math.huge
+    local bestPosition, bestDistance = nil, math.huge
     for _, object in ipairs(workspace:GetDescendants()) do
-        if object:IsA("Model") and string.find(string.lower(object.Name), "booth", 1, true) then
-            local ok, pivot = pcall(function() return object:GetPivot() end)
-            if ok then
-                local distance = (pivot.Position - root.Position).Magnitude
-                local score = distance - (string.lower(object.Name) == "booth" and 1000 or 0)
-                if distance < 250 and score < bestScore then
-                    bestScore = score
-                    bestPosition = pivot.Position
-                end
+        local isBooth = (object:IsA("Model") or object:IsA("BasePart"))
+            and string.find(string.lower(object.Name), "booth", 1, true) ~= nil
+        if isBooth and boothBelongsToLocalPlayer(object) then
+            local position
+            if object:IsA("Model") then
+                local ok, pivot = pcall(function() return object:GetPivot() end)
+                if ok then position = pivot.Position end
+            else
+                position = object.Position
             end
-        elseif object:IsA("BasePart") and string.find(string.lower(object.Name), "booth", 1, true) then
-            local distance = (object.Position - root.Position).Magnitude
-            if distance < 250 and distance < bestScore then
-                bestScore = distance
-                bestPosition = object.Position
+            if position then
+                local distance = (position - root.Position).Magnitude
+                if distance < bestDistance then
+                    bestDistance = distance
+                    bestPosition = position
+                end
             end
         end
     end
-    return bestPosition
+    if bestPosition then return bestPosition, true end
+
+    -- Safe fallback: place the visual crowd in front of the local character.
+    -- Never fall back to an arbitrary nearby booth owned by someone else.
+    return root.Position + root.CFrame.LookVector * 10, false
+end
+
+local function getGroundY(position)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local exclusions = {}
+    if LocalPlayer.Character then table.insert(exclusions, LocalPlayer.Character) end
+    for _, model in ipairs(boothModels) do
+        if model and model.Parent then table.insert(exclusions, model) end
+    end
+    params.FilterDescendantsInstances = exclusions
+    local result = workspace:Raycast(position + Vector3.new(0, 80, 0), Vector3.new(0, -250, 0), params)
+    return result and result.Position.Y or position.Y
 end
 
 local function clearBoothVisitors()
@@ -500,13 +556,15 @@ local function animateModelTo(model, targetCFrame)
         if model.Parent then model:PivotTo(pivotValue.Value) end
     end)
     local start = pivotValue.Value
-    local middlePosition = (start.Position + targetCFrame.Position) / 2 + Vector3.new(0, 5, 0)
-    local middle = CFrame.lookAt(middlePosition, targetCFrame.Position)
-    local first = TweenService:Create(pivotValue, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Value = middle})
+    local middlePosition = (start.Position + targetCFrame.Position) / 2 + Vector3.new(0, 4, 0)
+    local flatLook = Vector3.new(targetCFrame.LookVector.X, 0, targetCFrame.LookVector.Z)
+    if flatLook.Magnitude < 0.001 then flatLook = Vector3.new(0, 0, -1) end
+    local middle = CFrame.lookAt(middlePosition, middlePosition + flatLook.Unit)
+    local first = TweenService:Create(pivotValue, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Value = middle})
     first:Play()
     first.Completed:Wait()
     if model.Parent then
-        local second = TweenService:Create(pivotValue, TweenInfo.new(1.0, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {Value = targetCFrame})
+        local second = TweenService:Create(pivotValue, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {Value = targetCFrame})
         second:Play()
         second.Completed:Wait()
     end
@@ -514,7 +572,21 @@ local function animateModelTo(model, targetCFrame)
     pivotValue:Destroy()
 end
 
-local function spawnLocalBuyer(player, index, total, boothPosition)
+local function getUprightGroundedCFrame(model, desiredPosition, lookAtPosition)
+    local groundY = getGroundY(desiredPosition)
+    local pivot = model:GetPivot()
+    local boxCFrame, boxSize = model:GetBoundingBox()
+    local bottomOffset = (boxCFrame.Position.Y - boxSize.Y / 2) - pivot.Position.Y
+    local pivotY = groundY - bottomOffset + 0.04
+    local position = Vector3.new(desiredPosition.X, pivotY, desiredPosition.Z)
+    local flatTarget = Vector3.new(lookAtPosition.X, position.Y, lookAtPosition.Z)
+    if (flatTarget - position).Magnitude < 0.001 then
+        flatTarget = position + Vector3.new(0, 0, -1)
+    end
+    return CFrame.lookAt(position, flatTarget)
+end
+
+local function spawnLocalBuyer(player, index, total, boothPosition, crowdDirection)
     task.spawn(function()
         local ok, model = pcall(function()
             return Players:CreateHumanoidModelFromUserIdAsync(player.UserId)
@@ -530,12 +602,17 @@ local function spawnLocalBuyer(player, index, total, boothPosition)
 
         model.Name = "LocalVisualVisitor_" .. player.Name
         model.Parent = workspace
-        local angle = ((index - 1) / math.max(total, 1)) * math.pi * 2
-        local radius = 3.2
-        local destination = boothPosition + Vector3.new(math.cos(angle) * radius, 1.5, math.sin(angle) * radius)
-        local startPosition = root.Position + Vector3.new(math.random(-3, 3), 1.5, math.random(-3, 3))
-        model:PivotTo(CFrame.lookAt(startPosition, destination))
 
+        -- Compact crowd: everyone stands shoulder-to-shoulder in two short rows.
+        local direction = Vector3.new(crowdDirection.X, 0, crowdDirection.Z)
+        if direction.Magnitude < 0.001 then direction = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z) end
+        direction = direction.Unit
+        local right = Vector3.new(-direction.Z, 0, direction.X)
+        local column = (index - 1) % 3 - 1
+        local row = math.floor((index - 1) / 3)
+        local desiredPosition = boothPosition + direction * (2.2 + row * 0.85) + right * (column * 0.9)
+
+        local startPosition = root.Position + Vector3.new(math.random(-2, 2), 0, math.random(-2, 2))
         for _, descendant in ipairs(model:GetDescendants()) do
             if descendant:IsA("BasePart") then
                 descendant.Anchored = true
@@ -549,38 +626,18 @@ local function spawnLocalBuyer(player, index, total, boothPosition)
 
         local humanoid = model:FindFirstChildOfClass("Humanoid")
         if humanoid then
+            -- Use Roblox's normal overhead display name; no custom SIM/nameplate.
             humanoid.DisplayName = player.DisplayName
-            humanoid.NameDisplayDistance = 0
+            humanoid.NameDisplayDistance = 100
             humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
         end
 
-        local head = model:FindFirstChild("Head")
-        if head then
-            local tag = Instance.new("BillboardGui")
-            tag.Name = "LocalVisualTag"
-            tag.Size = UDim2.fromOffset(155, 38)
-            tag.StudsOffset = Vector3.new(0, 2.7, 0)
-            tag.AlwaysOnTop = true
-            tag.Adornee = head
-            tag.Parent = head
-
-            local tagText = Instance.new("TextLabel")
-            tagText.Size = UDim2.fromScale(1, 1)
-            tagText.BackgroundColor3 = COLORS.panel
-            tagText.BackgroundTransparency = 0.08
-            tagText.Text = "SIM • " .. player.DisplayName .. "\n@" .. player.Name
-            tagText.TextColor3 = COLORS.text
-            tagText.TextSize = 10
-            tagText.Font = Enum.Font.GothamBold
-            tagText.TextWrapped = true
-            tagText.Parent = tag
-            corner(tagText, 6)
-        end
-
+        local destination = getUprightGroundedCFrame(model, desiredPosition, boothPosition)
+        model:PivotTo(getUprightGroundedCFrame(model, startPosition, desiredPosition))
         table.insert(boothModels, model)
-        animateModelTo(model, CFrame.lookAt(destination, boothPosition))
+        animateModelTo(model, destination)
         if boothOn and model.Parent then
-            addActivity(player.DisplayName .. " ( @" .. player.Name .. " ) arrived at booth [SIM]")
+            addActivity(player.DisplayName .. " arrived at your booth (simulated)")
         end
     end)
 end
@@ -620,22 +677,25 @@ boothToggle.MouseButton1Click:Connect(function()
     if boothOn then
         clearBoothVisitors()
         local visitors = getServerVisitors()
-        local boothPosition = findBoothPosition()
-        if not boothPosition then
-            local character = LocalPlayer.Character
-            local root = character and character:FindFirstChild("HumanoidRootPart")
-            boothPosition = root and (root.Position + root.CFrame.LookVector * 12) or nil
-            addActivity("Booth object not detected; using a local spot in front of you")
-        else
-            addActivity("Local booth target detected")
-        end
-
-        if not boothPosition then
+        local boothPosition, ownsDetectedBooth = findOwnedBooth()
+        local character = LocalPlayer.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not boothPosition or not root then
             addActivity("Cannot create visitors: character position unavailable")
             boothOn = false
             boothToggle.BackgroundColor3 = Color3.fromRGB(91, 94, 105)
             boothKnob.Position = UDim2.fromOffset(3, 3)
             return
+        end
+
+        local crowdDirection = Vector3.new(root.Position.X - boothPosition.X, 0, root.Position.Z - boothPosition.Z)
+        if crowdDirection.Magnitude < 0.001 then
+            crowdDirection = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+        end
+        if ownsDetectedBooth then
+            addActivity("Your booth identified by owner information")
+        else
+            addActivity("Your booth owner could not be verified; using a spot in front of you")
         end
 
         if #visitors == 0 then
@@ -644,7 +704,7 @@ boothToggle.MouseButton1Click:Connect(function()
             addActivity("Sending local visual visitors toward your booth...")
             local visitorCount = math.min(#visitors, 6)
             for index = 1, visitorCount do
-                spawnLocalBuyer(visitors[index], index, visitorCount, boothPosition)
+                spawnLocalBuyer(visitors[index], index, visitorCount, boothPosition, crowdDirection)
             end
         end
 
@@ -656,7 +716,7 @@ boothToggle.MouseButton1Click:Connect(function()
                 if #currentVisitors > 0 then
                     local buyer = currentVisitors[math.random(1, #currentVisitors)]
                     local item = items[math.random(1, #items)]
-                    addActivity(buyer.DisplayName .. " ( @" .. buyer.Name .. " ) purchased " .. item .. " [SIM]")
+                    addActivity(buyer.DisplayName .. " purchased " .. item .. " (simulated)")
                     playPurchaseSound()
                 end
             end
