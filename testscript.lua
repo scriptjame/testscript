@@ -60,7 +60,7 @@ end
 
 local main = Instance.new("Frame")
 main.Name = "Main"
-main.Size = UDim2.fromOffset(285, 330)
+main.Size = UDim2.fromOffset(285, 380)
 main.Position = UDim2.new(0, 24, 0.32, 0)
 main.BackgroundColor3 = COLORS.panel
 main.BorderSizePixel = 0
@@ -200,11 +200,11 @@ boothKnob.Parent = boothToggle
 corner(boothKnob, 8)
 
 local feedTitle = label(body, "Recent activity", 11, COLORS.muted, Enum.Font.GothamBold)
-feedTitle.Position = UDim2.fromOffset(2, 146)
+feedTitle.Position = UDim2.fromOffset(2, 194)
 feedTitle.Size = UDim2.new(1, -4, 0, 18)
 
 local feed = Instance.new("Frame")
-feed.Position = UDim2.fromOffset(0, 168)
+feed.Position = UDim2.fromOffset(0, 216)
 feed.Size = UDim2.new(1, 0, 0, 80)
 feed.BackgroundColor3 = COLORS.header
 feed.BorderSizePixel = 0
@@ -233,6 +233,167 @@ local function addActivity(text)
     end
 end
 addActivity("Waiting for activity...")
+
+-- Experimental Redeem Codes button: uses only the game's visible, official code UI.
+-- It does not invoke remotes, hidden APIs, or server-side functions.
+local redeemButton = makeButton("Redeem Codes (test)", 144)
+local redeemBusy = false
+local bladeBallCodes = {
+    "BUBBL3", "SERPENT", "RAMADAN", "SPOOKYSEASON", "4BVISITS",
+    "SHARKATTACK", "SUMMERWHEEL", "SUMMERSTARTSHERE", "ENERGYSWORDS",
+    "GIVEMELUCK", "DUNGEONSRELEASE", "FROGS", "GOODVSEVIL",
+    "BATTLEROYALE", "RNGEMOTES", "FREESPINS", "2BTHANKS"
+}
+
+local function isVisibleInTree(object)
+    local current = object
+    while current and current ~= PlayerGui do
+        if current:IsA("GuiObject") and not current.Visible then return false end
+        current = current.Parent
+    end
+    return true
+end
+
+local function findOfficialCodeInput()
+    for _, object in ipairs(PlayerGui:GetDescendants()) do
+        if object:IsA("TextBox") and isVisibleInTree(object) then
+            local hint = string.lower((object.PlaceholderText or "") .. " " .. object.Name)
+            if string.find(hint, "code", 1, true) or string.find(hint, "type code", 1, true) then
+                return object
+            end
+        end
+    end
+    return nil
+end
+
+local function findOfficialConfirmButton(textBox)
+    local scope = textBox.Parent
+    for _ = 1, 2 do
+        if not scope or scope == PlayerGui then break end
+        local candidates = {}
+        for _, object in ipairs(scope:GetDescendants()) do
+            if object:IsA("GuiButton") and isVisibleInTree(object) then
+                local buttonText = string.lower(object:IsA("TextButton") and object.Text or object.Name)
+                local looksLikeConfirm = string.find(buttonText, "redeem", 1, true)
+                    or string.find(buttonText, "confirm", 1, true)
+                    or string.find(buttonText, "check", 1, true)
+                    or string.find(buttonText, "submit", 1, true)
+                if looksLikeConfirm then
+                    table.insert(candidates, object)
+                elseif object.AbsolutePosition.X >= textBox.AbsolutePosition.X + textBox.AbsoluteSize.X - 4
+                    and math.abs(object.AbsolutePosition.Y - textBox.AbsolutePosition.Y) < 55 then
+                    table.insert(candidates, object)
+                end
+            end
+        end
+        if #candidates > 0 then
+            table.sort(candidates, function(a, b)
+                local function score(button)
+                    local dx = (button.AbsolutePosition.X + button.AbsoluteSize.X / 2)
+                        - (textBox.AbsolutePosition.X + textBox.AbsoluteSize.X / 2)
+                    local dy = (button.AbsolutePosition.Y + button.AbsoluteSize.Y / 2)
+                        - (textBox.AbsolutePosition.Y + textBox.AbsoluteSize.Y / 2)
+                    local t = string.lower(button:IsA("TextButton") and button.Text or button.Name)
+                    local bonus = (string.find(t, "redeem", 1, true) or string.find(t, "confirm", 1, true)
+                        or string.find(t, "check", 1, true) or string.find(t, "submit", 1, true)) and -10000 or 0
+                    return dx * dx + dy * dy + bonus
+                end
+                return score(a) < score(b)
+            end)
+            return candidates[1]
+        end
+        scope = scope.Parent
+    end
+    return nil
+end
+
+local function tryOpenOfficialCodesPanel()
+    for _, object in ipairs(PlayerGui:GetDescendants()) do
+        if object:IsA("GuiButton") and isVisibleInTree(object) then
+            local text = string.lower(object:IsA("TextButton") and object.Text or object.Name)
+            if string.find(text, "codes", 1, true) then
+                pcall(function() object:Activate() end)
+                task.wait(0.6)
+                if findOfficialCodeInput() then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function readCodeResult(textBox)
+    local scope = textBox.Parent
+    for _ = 1, 3 do
+        if not scope or scope == PlayerGui then break end
+        for _, object in ipairs(scope:GetDescendants()) do
+            if object:IsA("TextLabel") or object:IsA("TextButton") then
+                local value = string.lower(object.Text or "")
+                if string.find(value, "success", 1, true) or string.find(value, "redeemed", 1, true)
+                    or string.find(value, "already", 1, true) or string.find(value, "invalid", 1, true)
+                    or string.find(value, "expired", 1, true) or string.find(value, "not found", 1, true) then
+                    return object.Text
+                end
+            end
+        end
+        scope = scope.Parent
+    end
+    return nil
+end
+
+redeemButton.MouseButton1Click:Connect(function()
+    if redeemBusy then return end
+    redeemBusy = true
+    redeemButton.Active = false
+    redeemButton.Text = "Checking official code UI..."
+
+    task.spawn(function()
+        local textBox = findOfficialCodeInput()
+        if not textBox then
+            tryOpenOfficialCodesPanel()
+            task.wait(0.3)
+            textBox = findOfficialCodeInput()
+        end
+
+        if not textBox then
+            addActivity("Open EXTRA > CODES first; official input not found")
+            redeemButton.Text = "Redeem Codes (test)"
+            redeemButton.Active = true
+            redeemBusy = false
+            return
+        end
+
+        local confirmButton = findOfficialConfirmButton(textBox)
+        if not confirmButton then
+            addActivity("Official confirm button not detected; no codes submitted")
+            redeemButton.Text = "Redeem Codes (test)"
+            redeemButton.Active = true
+            redeemBusy = false
+            return
+        end
+
+        local submitted, confirmed = 0, 0
+        for _, code in ipairs(bladeBallCodes) do
+            if not gui.Parent or not textBox.Parent or not confirmButton.Parent then break end
+            textBox.Text = code
+            task.wait(0.12)
+            local before = readCodeResult(textBox)
+            local ok = pcall(function() confirmButton:Activate() end)
+            if ok then
+                submitted += 1
+                task.wait(0.85)
+                local result = readCodeResult(textBox)
+                if result and result ~= before then
+                    confirmed += 1
+                    addActivity(code .. ": " .. string.sub(result, 1, 34))
+                end
+            end
+        end
+        addActivity("Code test submitted " .. submitted .. "; visible results " .. confirmed)
+        redeemButton.Text = "Redeem Codes (test)"
+        redeemButton.Active = true
+        redeemBusy = false
+    end)
+end)
 
 -- Freeze snapshot is applied to the existing Recent Activity panel.
 -- The feed continues updating underneath; only its visible copy is held.
@@ -522,7 +683,9 @@ local function getGroundY(position)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     local exclusions = {}
-    if LocalPlayer.Character then table.insert(exclusions, LocalPlayer.Character) end
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player.Character then table.insert(exclusions, player.Character) end
+    end
     for _, model in ipairs(boothModels) do
         if model and model.Parent then table.insert(exclusions, model) end
     end
@@ -547,29 +710,6 @@ local function getServerVisitors()
     end
     table.sort(visitors, function(a, b) return a.Name < b.Name end)
     return visitors
-end
-
-local function animateModelTo(model, targetCFrame)
-    local pivotValue = Instance.new("CFrameValue")
-    pivotValue.Value = model:GetPivot()
-    local changedConnection = pivotValue:GetPropertyChangedSignal("Value"):Connect(function()
-        if model.Parent then model:PivotTo(pivotValue.Value) end
-    end)
-    local start = pivotValue.Value
-    local middlePosition = (start.Position + targetCFrame.Position) / 2 + Vector3.new(0, 4, 0)
-    local flatLook = Vector3.new(targetCFrame.LookVector.X, 0, targetCFrame.LookVector.Z)
-    if flatLook.Magnitude < 0.001 then flatLook = Vector3.new(0, 0, -1) end
-    local middle = CFrame.lookAt(middlePosition, middlePosition + flatLook.Unit)
-    local first = TweenService:Create(pivotValue, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Value = middle})
-    first:Play()
-    first.Completed:Wait()
-    if model.Parent then
-        local second = TweenService:Create(pivotValue, TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {Value = targetCFrame})
-        second:Play()
-        second.Completed:Wait()
-    end
-    changedConnection:Disconnect()
-    pivotValue:Destroy()
 end
 
 local function getUprightGroundedCFrame(model, desiredPosition, lookAtPosition)
@@ -603,16 +743,21 @@ local function spawnLocalBuyer(player, index, total, boothPosition, crowdDirecti
         model.Name = "LocalVisualVisitor_" .. player.Name
         model.Parent = workspace
 
-        -- Compact crowd: everyone stands shoulder-to-shoulder in two short rows.
-        local direction = Vector3.new(crowdDirection.X, 0, crowdDirection.Z)
-        if direction.Magnitude < 0.001 then direction = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z) end
-        direction = direction.Unit
-        local right = Vector3.new(-direction.Z, 0, direction.X)
-        local column = (index - 1) % 3 - 1
-        local row = math.floor((index - 1) / 3)
-        local desiredPosition = boothPosition + direction * (2.2 + row * 0.85) + right * (column * 0.9)
-
-        local startPosition = root.Position + Vector3.new(math.random(-2, 2), 0, math.random(-2, 2))
+        -- Spawn as a compact group around the local player's exact booth-front spot.
+        -- No fly-in animation: NPCs appear already grounded and facing the booth.
+        local towardBooth = Vector3.new(boothPosition.X - root.Position.X, 0, boothPosition.Z - root.Position.Z)
+        if towardBooth.Magnitude < 0.001 then
+            towardBooth = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+        end
+        towardBooth = towardBooth.Unit
+        local right = Vector3.new(-towardBooth.Z, 0, towardBooth.X)
+        local compactOffsets = {
+            Vector3.new(-0.55, 0, 0), Vector3.new(0.55, 0, 0),
+            Vector3.new(-0.55, 0, -0.72), Vector3.new(0.55, 0, -0.72),
+            Vector3.new(0, 0, 0.72), Vector3.new(0, 0, -1.35)
+        }
+        local offset = compactOffsets[index] or Vector3.zero
+        local desiredPosition = root.Position + right * offset.X + towardBooth * offset.Z
         for _, descendant in ipairs(model:GetDescendants()) do
             if descendant:IsA("BasePart") then
                 descendant.Anchored = true
@@ -633,9 +778,8 @@ local function spawnLocalBuyer(player, index, total, boothPosition, crowdDirecti
         end
 
         local destination = getUprightGroundedCFrame(model, desiredPosition, boothPosition)
-        model:PivotTo(getUprightGroundedCFrame(model, startPosition, desiredPosition))
         table.insert(boothModels, model)
-        animateModelTo(model, destination)
+        model:PivotTo(destination)
         if boothOn and model.Parent then
             addActivity(player.DisplayName .. " arrived at your booth (simulated)")
         end
@@ -688,7 +832,7 @@ boothToggle.MouseButton1Click:Connect(function()
             return
         end
 
-        local crowdDirection = Vector3.new(root.Position.X - boothPosition.X, 0, root.Position.Z - boothPosition.Z)
+        local crowdDirection = Vector3.new(boothPosition.X - root.Position.X, 0, boothPosition.Z - root.Position.Z)
         if crowdDirection.Magnitude < 0.001 then
             crowdDirection = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
         end
