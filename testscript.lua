@@ -234,6 +234,75 @@ local function addActivity(text)
 end
 addActivity("Waiting for activity...")
 
+-- Compact, independent local-only preview. It never reads or changes the real Trade UI.
+local demoStage = Instance.new("Frame")
+demoStage.Name = "LocalSimulationPreview"
+demoStage.Size = UDim2.fromOffset(236, 116)
+demoStage.Position = UDim2.new(1, 10, 0, 58)
+demoStage.BackgroundColor3 = COLORS.panel
+demoStage.BorderSizePixel = 0
+demoStage.Parent = main
+demoStage.ZIndex = 2
+corner(demoStage, 10)
+stroke(demoStage, Color3.fromRGB(91, 100, 125), 0.2)
+
+local demoTitle = label(demoStage, "LOCAL SIMULATION", 10, COLORS.muted, Enum.Font.GothamBold)
+demoTitle.Position = UDim2.fromOffset(10, 5)
+demoTitle.Size = UDim2.new(1, -20, 0, 15)
+demoTitle.ZIndex = 3
+
+local tradeCaption = label(demoStage, "TRADE PREVIEW", 10, COLORS.accent, Enum.Font.GothamBold)
+tradeCaption.Position = UDim2.fromOffset(10, 23)
+tradeCaption.Size = UDim2.new(1, -20, 0, 14)
+tradeCaption.ZIndex = 3
+
+local tradeLiveLabel = label(demoStage, "Offer: Ember Edge  •  Waiting", 11, COLORS.text)
+tradeLiveLabel.Position = UDim2.fromOffset(10, 38)
+tradeLiveLabel.Size = UDim2.new(1, -20, 0, 16)
+tradeLiveLabel.ZIndex = 3
+
+local tradeFrozenLabel = label(demoStage, "Offer: Ember Edge  •  Waiting", 11, COLORS.text)
+tradeFrozenLabel.Position = tradeLiveLabel.Position
+tradeFrozenLabel.Size = tradeLiveLabel.Size
+tradeFrozenLabel.ZIndex = 4
+tradeFrozenLabel.Visible = false
+
+local tradeHint = label(demoStage, "Local preview only", 9, COLORS.muted)
+tradeHint.Position = UDim2.fromOffset(10, 54)
+tradeHint.Size = UDim2.new(1, -20, 0, 13)
+tradeHint.ZIndex = 3
+
+local boothCaption = label(demoStage, "PURCHASE BOOTH", 10, COLORS.green, Enum.Font.GothamBold)
+boothCaption.Position = UDim2.fromOffset(10, 72)
+boothCaption.Size = UDim2.new(1, -20, 0, 13)
+boothCaption.ZIndex = 3
+
+local boothCrowdLabel = label(demoStage, "○ ○ ○ ○  Waiting for visitors", 10, COLORS.muted)
+boothCrowdLabel.Position = UDim2.fromOffset(10, 86)
+boothCrowdLabel.Size = UDim2.new(1, -20, 0, 13)
+boothCrowdLabel.ZIndex = 3
+
+local boothNoticeLabel = label(demoStage, "No simulated purchases", 9, COLORS.muted)
+boothNoticeLabel.Position = UDim2.fromOffset(10, 100)
+boothNoticeLabel.Size = UDim2.new(1, -20, 0, 12)
+boothNoticeLabel.ZIndex = 3
+
+local tradeOffers = {
+    "Ember Edge  •  Waiting",
+    "Solar Rift  •  Offer updated",
+    "Frost Nova  •  Reviewing",
+    "Crimson Halo  •  Offer updated",
+    "Phantom Blade  •  Waiting"
+}
+local tradePreviewRunning = true
+task.spawn(function()
+    while tradePreviewRunning and gui.Parent do
+        task.wait(2.8)
+        if not tradePreviewRunning or not gui.Parent then break end
+        tradeLiveLabel.Text = "Offer: " .. tradeOffers[math.random(1, #tradeOffers)]
+    end
+end)
+
 -- Player picker with Roblox headshots for everyone currently in this server.
 local picker = Instance.new("Frame")
 picker.Name = "PlayerPicker"
@@ -370,18 +439,19 @@ freezeToggle.MouseButton1Click:Connect(function()
     freezeBusy = true
     freezeToggle.Active = false
 
-    if not freezeOn then
-        addActivity("Initializing freeze module...")
-        task.wait(0.25)
-        addActivity("Checking local display...")
-        task.wait(0.25)
-        freezeOn = true
-        addActivity("Freeze module ready (demo)")
+    freezeOn = not freezeOn
+    if freezeOn then
+        -- Snapshot only the independent demo label. Live state keeps updating underneath.
+        tradeFrozenLabel.Text = tradeLiveLabel.Text
+        tradeFrozenLabel.Visible = true
+        tradeLiveLabel.Visible = false
+        tradeHint.Text = "Image held • simulation continues"
+        addActivity("Trade preview image frozen (local demo)")
     else
-        addActivity("Releasing local display...")
-        task.wait(0.25)
-        freezeOn = false
-        addActivity("Freeze module disabled")
+        tradeFrozenLabel.Visible = false
+        tradeLiveLabel.Visible = true
+        tradeHint.Text = "Live preview • local only"
+        addActivity("Trade preview image refreshed")
     end
 
     TweenService:Create(freezeToggle, TweenInfo.new(0.15), {
@@ -390,7 +460,7 @@ freezeToggle.MouseButton1Click:Connect(function()
     TweenService:Create(freezeKnob, TweenInfo.new(0.15), {
         Position = freezeOn and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
     }):Play()
-    -- Local demo state only; does not freeze or alter Blade Ball's real trade UI.
+    -- No connection to the real trade window, items, or confirmations.
     freezeToggle.Active = true
     freezeBusy = false
 end)
@@ -400,56 +470,75 @@ local boothLoopId = 0
 local names = {"Alex", "Noah", "Mia", "Oliver", "Liam", "Ava", "Ethan", "Sophia", "Lucas", "Ella"}
 local items = {"Sword", "Emote", "Effect", "Explosion"}
 local boothBusy = false
+
+-- Replace this with an audio asset you own or are permitted to use if this one is unavailable.
+local PURCHASE_SOUND_ID = "rbxassetid://13114759"
+
+local function playPurchaseSound()
+    if PURCHASE_SOUND_ID == "" then return end
+    local sound = Instance.new("Sound")
+    sound.Name = "LocalPurchaseChime"
+    sound.SoundId = PURCHASE_SOUND_ID
+    sound.Volume = 0.4
+    sound.Parent = SoundService
+    sound:Play()
+    sound.Ended:Connect(function()
+        sound:Destroy()
+    end)
+    task.delay(8, function()
+        if sound.Parent then sound:Destroy() end
+    end)
+end
+
 boothToggle.MouseButton1Click:Connect(function()
     if boothBusy then return end
     boothBusy = true
     boothToggle.Active = false
 
-    local turningOn = not boothOn
-    if turningOn then
-        addActivity("Initializing booth module...")
-        task.wait(0.25)
-        addActivity("Preparing purchase notifications...")
-        task.wait(0.2)
-    end
-
-    boothOn = turningOn
+    boothOn = not boothOn
     boothLoopId += 1
-    boothToggle.Active = true
-    boothBusy = false
     local thisLoop = boothLoopId
+
     TweenService:Create(boothToggle, TweenInfo.new(0.15), {
         BackgroundColor3 = boothOn and COLORS.green or Color3.fromRGB(91, 94, 105)
     }):Play()
     TweenService:Create(boothKnob, TweenInfo.new(0.15), {
         Position = boothOn and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
     }):Play()
+
+    boothToggle.Active = true
+    boothBusy = false
+
     if boothOn then
+        addActivity("Local Purchase Booth simulation started")
+        boothCrowdLabel.Text = "● ● ● ●  Visitors gathering..."
+        boothCrowdLabel.TextColor3 = COLORS.green
+        boothNoticeLabel.Text = "Waiting for simulated buyers"
+        local thisRun = thisLoop
         task.spawn(function()
-            while boothOn and boothLoopId == thisLoop and gui.Parent do
-                task.wait(math.random(3, 7))
-                if not boothOn or boothLoopId ~= thisLoop then break end
-                local buyer = names[math.random(1, #names)]
+            while boothOn and boothLoopId == thisRun and gui.Parent do
+                task.wait(math.random(3, 6))
+                if not boothOn or boothLoopId ~= thisRun or not gui.Parent then break end
+
+                local buyerA = names[math.random(1, #names)]
+                local buyerB = names[math.random(1, #names)]
+                local buyerC = names[math.random(1, #names)]
                 local item = items[math.random(1, #items)]
-                addActivity(buyer .. " purchased " .. item)
-                -- Optional local sound: set this to an audio asset you have permission to use.
-                -- Example format: "rbxassetid://YOUR_AUDIO_ID"
-                local purchaseSoundId = ""
-                if purchaseSoundId ~= "" then
-                    local sound = Instance.new("Sound")
-                    sound.SoundId = purchaseSoundId
-                    sound.Volume = 0.45
-                    sound.Parent = SoundService
-                    sound:Play()
-                    sound.Ended:Connect(function() sound:Destroy() end)
-                end
+                boothCrowdLabel.Text = "● " .. buyerA .. "  ● " .. buyerB .. "  ● " .. buyerC
+                boothNoticeLabel.Text = buyerA .. " purchased " .. item
+                addActivity(buyerA .. " purchased " .. item .. " (simulated)")
+                playPurchaseSound()
             end
         end)
     else
-        addActivity("Purchase Booth stopped")
+        boothCrowdLabel.Text = "○ ○ ○ ○  Waiting for visitors"
+        boothCrowdLabel.TextColor3 = COLORS.muted
+        boothNoticeLabel.Text = "No simulated purchases"
+        addActivity("Purchase Booth simulation stopped")
     end
 end)
 
 gui.Destroying:Connect(function()
     boothOn = false
+    tradePreviewRunning = false
 end)
