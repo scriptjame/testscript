@@ -236,7 +236,7 @@ addActivity("Waiting for activity...")
 
 -- Experimental Redeem Codes button: uses only the game's visible, official code UI.
 -- It does not invoke remotes, hidden APIs, or server-side functions.
-local redeemButton = makeButton("Redeem Codes (test)", 144)
+local redeemButton = makeButton("Redeem Code", 144)
 local redeemBusy = false
 local bladeBallCodes = {
     "BUBBL3", "SERPENT", "RAMADAN", "SPOOKYSEASON", "4BVISITS",
@@ -307,18 +307,43 @@ local function findOfficialConfirmButton(textBox)
     return nil
 end
 
-local function tryOpenOfficialCodesPanel()
+local function findVisibleButtonMatching(terms)
     for _, object in ipairs(PlayerGui:GetDescendants()) do
         if object:IsA("GuiButton") and isVisibleInTree(object) then
-            local text = string.lower(object:IsA("TextButton") and object.Text or object.Name)
-            if string.find(text, "codes", 1, true) then
-                pcall(function() object:Activate() end)
-                task.wait(0.6)
-                if findOfficialCodeInput() then return true end
+            local buttonName = string.lower(object.Name)
+            local buttonText = string.lower(object:IsA("TextButton") and object.Text or "")
+            for _, term in ipairs(terms) do
+                if string.find(buttonName, term, 1, true) or string.find(buttonText, term, 1, true) then
+                    return object
+                end
             end
         end
     end
-    return false
+    return nil
+end
+
+local function tryOpenOfficialCodesPanel()
+    -- Blade Ball may expose the EXTRA and CODES controls as image buttons,
+    -- so inspect both their instance names and visible text.
+    local codesButton = findVisibleButtonMatching({"codes", "codebutton", "redeem"})
+    if codesButton then
+        pcall(function() codesButton:Activate() end)
+        task.wait(0.45)
+        if findOfficialCodeInput() then return true end
+    end
+
+    local extraButton = findVisibleButtonMatching({"extra", "extras"})
+    if extraButton then
+        pcall(function() extraButton:Activate() end)
+        task.wait(0.45)
+        codesButton = findVisibleButtonMatching({"codes", "codebutton", "redeem"})
+        if codesButton then
+            pcall(function() codesButton:Activate() end)
+            task.wait(0.45)
+            if findOfficialCodeInput() then return true end
+        end
+    end
+    return findOfficialCodeInput() ~= nil
 end
 
 local function readCodeResult(textBox)
@@ -344,7 +369,7 @@ redeemButton.MouseButton1Click:Connect(function()
     if redeemBusy then return end
     redeemBusy = true
     redeemButton.Active = false
-    redeemButton.Text = "Checking official code UI..."
+    redeemButton.Text = "Opening Codes..."
 
     task.spawn(function()
         local textBox = findOfficialCodeInput()
@@ -355,8 +380,8 @@ redeemButton.MouseButton1Click:Connect(function()
         end
 
         if not textBox then
-            addActivity("Open EXTRA > CODES first; official input not found")
-            redeemButton.Text = "Redeem Codes (test)"
+            addActivity("Codes panel not detected. Open EXTRA > CODES manually, then press Redeem Code.")
+            redeemButton.Text = "Redeem Code"
             redeemButton.Active = true
             redeemBusy = false
             return
@@ -364,8 +389,8 @@ redeemButton.MouseButton1Click:Connect(function()
 
         local confirmButton = findOfficialConfirmButton(textBox)
         if not confirmButton then
-            addActivity("Official confirm button not detected; no codes submitted")
-            redeemButton.Text = "Redeem Codes (test)"
+            addActivity("Codes panel found, but its green confirm button was not detected. No code was submitted.")
+            redeemButton.Text = "Redeem Code"
             redeemButton.Active = true
             redeemBusy = false
             return
@@ -388,8 +413,8 @@ redeemButton.MouseButton1Click:Connect(function()
                 end
             end
         end
-        addActivity("Code test submitted " .. submitted .. "; visible results " .. confirmed)
-        redeemButton.Text = "Redeem Codes (test)"
+        addActivity("Redeem finished: " .. submitted .. " submitted; " .. confirmed .. " visible responses")
+        redeemButton.Text = "Redeem Code"
         redeemButton.Active = true
         redeemBusy = false
     end)
@@ -679,7 +704,7 @@ local function findOwnedBooth()
     return root.Position + root.CFrame.LookVector * 10, false
 end
 
-local function getGroundY(position)
+local function getGroundY(position, currentModel)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     local exclusions = {}
@@ -689,8 +714,11 @@ local function getGroundY(position)
     for _, model in ipairs(boothModels) do
         if model and model.Parent then table.insert(exclusions, model) end
     end
+    if currentModel and currentModel.Parent then
+        table.insert(exclusions, currentModel)
+    end
     params.FilterDescendantsInstances = exclusions
-    local result = workspace:Raycast(position + Vector3.new(0, 80, 0), Vector3.new(0, -250, 0), params)
+    local result = workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -180, 0), params)
     return result and result.Position.Y or position.Y
 end
 
@@ -713,11 +741,14 @@ local function getServerVisitors()
 end
 
 local function getUprightGroundedCFrame(model, desiredPosition, lookAtPosition)
-    local groundY = getGroundY(desiredPosition)
+    -- Exclude this exact clone from the ground ray; otherwise the ray can hit
+    -- its unplaced default character model and calculate a false height above the player.
+    local groundY = getGroundY(desiredPosition, model)
     local pivot = model:GetPivot()
     local boxCFrame, boxSize = model:GetBoundingBox()
-    local bottomOffset = (boxCFrame.Position.Y - boxSize.Y / 2) - pivot.Position.Y
-    local pivotY = groundY - bottomOffset + 0.04
+    local bottomY = boxCFrame.Position.Y - boxSize.Y / 2
+    local bottomOffset = bottomY - pivot.Position.Y
+    local pivotY = groundY - bottomOffset + 0.03
     local position = Vector3.new(desiredPosition.X, pivotY, desiredPosition.Z)
     local flatTarget = Vector3.new(lookAtPosition.X, position.Y, lookAtPosition.Z)
     if (flatTarget - position).Magnitude < 0.001 then
@@ -741,23 +772,6 @@ local function spawnLocalBuyer(player, index, total, boothPosition, crowdDirecti
         if not root then model:Destroy() return end
 
         model.Name = "LocalVisualVisitor_" .. player.Name
-        model.Parent = workspace
-
-        -- Spawn as a compact group around the local player's exact booth-front spot.
-        -- No fly-in animation: NPCs appear already grounded and facing the booth.
-        local towardBooth = Vector3.new(boothPosition.X - root.Position.X, 0, boothPosition.Z - root.Position.Z)
-        if towardBooth.Magnitude < 0.001 then
-            towardBooth = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-        end
-        towardBooth = towardBooth.Unit
-        local right = Vector3.new(-towardBooth.Z, 0, towardBooth.X)
-        local compactOffsets = {
-            Vector3.new(-0.55, 0, 0), Vector3.new(0.55, 0, 0),
-            Vector3.new(-0.55, 0, -0.72), Vector3.new(0.55, 0, -0.72),
-            Vector3.new(0, 0, 0.72), Vector3.new(0, 0, -1.35)
-        }
-        local offset = compactOffsets[index] or Vector3.zero
-        local desiredPosition = root.Position + right * offset.X + towardBooth * offset.Z
         for _, descendant in ipairs(model:GetDescendants()) do
             if descendant:IsA("BasePart") then
                 descendant.Anchored = true
@@ -771,13 +785,28 @@ local function spawnLocalBuyer(player, index, total, boothPosition, crowdDirecti
 
         local humanoid = model:FindFirstChildOfClass("Humanoid")
         if humanoid then
-            -- Use Roblox's normal overhead display name; no custom SIM/nameplate.
             humanoid.DisplayName = player.DisplayName
             humanoid.NameDisplayDistance = 100
             humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
         end
 
-        local destination = getUprightGroundedCFrame(model, desiredPosition, boothPosition)
+        -- Use the player's facing direction as the reliable booth-front direction.
+        -- Keep the crowd together a few studs ahead of the player's feet, not at
+        -- the HumanoidRootPart's height and not at the clone's default spawn point.
+        local direction = Vector3.new(crowdDirection.X, 0, crowdDirection.Z)
+        if direction.Magnitude < 0.001 then
+            direction = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+        end
+        direction = direction.Unit
+        local right = Vector3.new(-direction.Z, 0, direction.X)
+        local row = math.floor((index - 1) / 3)
+        local column = ((index - 1) % 3) - 1
+        local center = root.Position + direction * 3.6
+        local desiredPosition = center + right * (column * 1.45) - direction * (row * 1.55)
+        local lookTarget = boothPosition
+
+        model.Parent = workspace
+        local destination = getUprightGroundedCFrame(model, desiredPosition, lookTarget)
         table.insert(boothModels, model)
         model:PivotTo(destination)
         if boothOn and model.Parent then
@@ -832,7 +861,15 @@ boothToggle.MouseButton1Click:Connect(function()
             return
         end
 
-        local crowdDirection = Vector3.new(boothPosition.X - root.Position.X, 0, boothPosition.Z - root.Position.Z)
+        local crowdDirection
+        if ownsDetectedBooth then
+            crowdDirection = Vector3.new(boothPosition.X - root.Position.X, 0, boothPosition.Z - root.Position.Z)
+        else
+            -- When ownership metadata is unavailable, trust the direction the
+            -- player is facing (the user manually stands facing their own booth).
+            crowdDirection = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+            boothPosition = root.Position + crowdDirection * 12
+        end
         if crowdDirection.Magnitude < 0.001 then
             crowdDirection = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
         end
