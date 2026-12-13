@@ -1,221 +1,376 @@
---[=[
-    FAKE TRADE FREEZE - SAFE LOCAL DEMO
-    Dùng trong Roblox Studio: đặt LocalScript này vào StarterPlayer > StarterPlayerScripts.
-    Đây là cửa sổ trade MÔ PHỎNG độc lập, không đọc/chụp/thay đổi Trade thật của game khác.
-]=]
+-- BLADE BALL - LOCAL UI DEMO
+-- Place this LocalScript in StarterPlayer > StarterPlayerScripts in Roblox Studio.
+-- This is a local-only interface demo. It does not access, freeze, or alter Blade Ball's
+-- real trade window, inventory, purchases, Robux, or server statistics.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+local SoundService = game:GetService("SoundService")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local old = playerGui:FindFirstChild("FakeTradeFreezeDemo")
+local old = PlayerGui:FindFirstChild("BladeBallPanel")
 if old then old:Destroy() end
 
+local COLORS = {
+    panel = Color3.fromRGB(25, 26, 32),
+    header = Color3.fromRGB(34, 35, 43),
+    row = Color3.fromRGB(43, 44, 53),
+    rowHover = Color3.fromRGB(55, 57, 68),
+    text = Color3.fromRGB(245, 245, 248),
+    muted = Color3.fromRGB(165, 168, 180),
+    accent = Color3.fromRGB(106, 166, 255),
+    green = Color3.fromRGB(89, 205, 139),
+    red = Color3.fromRGB(235, 103, 110),
+}
+
 local gui = Instance.new("ScreenGui")
-gui.Name = "FakeTradeFreezeDemo"
+gui.Name = "BladeBallPanel"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
-gui.Parent = playerGui
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = PlayerGui
 
-local function corner(obj, radius)
+local function corner(parent, radius)
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 10)
-    c.Parent = obj
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = parent
+    return c
 end
 
-local function stroke(obj, color, thickness, transparency)
+local function stroke(parent, color, transparency)
     local s = Instance.new("UIStroke")
-    s.Color = color or Color3.fromRGB(70, 85, 115)
-    s.Thickness = thickness or 1
-    s.Transparency = transparency or 0
-    s.Parent = obj
+    s.Color = color or Color3.fromRGB(75, 78, 91)
+    s.Transparency = transparency or 0.35
+    s.Thickness = 1
+    s.Parent = parent
+    return s
 end
 
-local function makeLabel(parent, text, size, pos, font, color)
+local function label(parent, text, size, color, font)
     local l = Instance.new("TextLabel")
     l.BackgroundTransparency = 1
     l.Text = text
-    l.Size = size
-    l.Position = pos
+    l.TextSize = size or 13
+    l.TextColor3 = color or COLORS.text
     l.Font = font or Enum.Font.Gotham
-    l.TextColor3 = color or Color3.fromRGB(235, 240, 250)
-    l.TextSize = 14
+    l.TextXAlignment = Enum.TextXAlignment.Left
     l.Parent = parent
     return l
 end
 
-local function makeButton(parent, text, size, pos, color)
-    local b = Instance.new("TextButton")
-    b.Size = size
-    b.Position = pos
-    b.BackgroundColor3 = color or Color3.fromRGB(45, 65, 100)
-    b.Text = text
-    b.TextColor3 = Color3.fromRGB(255, 255, 255)
-    b.TextSize = 13
-    b.Font = Enum.Font.GothamBold
-    b.AutoButtonColor = true
-    b.Parent = parent
-    corner(b, 8)
-    return b
-end
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(285, 330)
+main.Position = UDim2.new(0, 24, 0.32, 0)
+main.BackgroundColor3 = COLORS.panel
+main.BorderSizePixel = 0
+main.Parent = gui
+corner(main, 12)
+stroke(main, Color3.fromRGB(91, 100, 125), 0.2)
 
--- Hub shell
-local hub = Instance.new("Frame")
-hub.Name = "TrollHub"
-hub.Size = UDim2.fromOffset(330, 390)
-hub.Position = UDim2.new(0, 24, 0.5, -195)
-hub.BackgroundColor3 = Color3.fromRGB(17, 21, 32)
-hub.Parent = gui
-corner(hub, 14)
-stroke(hub, Color3.fromRGB(76, 105, 160), 1.5, 0.15)
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 48)
+header.BackgroundColor3 = COLORS.header
+header.BorderSizePixel = 0
+header.Parent = main
+corner(header, 12)
 
-local top = Instance.new("Frame")
-top.Size = UDim2.new(1, 0, 0, 48)
-top.BackgroundColor3 = Color3.fromRGB(27, 35, 52)
-top.Parent = hub
-corner(top, 14)
-local topFix = Instance.new("Frame")
-topFix.Size = UDim2.new(1, 0, 0, 14)
-topFix.Position = UDim2.new(0, 0, 1, -14)
-topFix.BackgroundColor3 = top.BackgroundColor3
-topFix.BorderSizePixel = 0
-topFix.Parent = top
-makeLabel(top, "BLADE BALL  /  TROLL HUB DEMO", UDim2.new(1, -55, 1, 0), UDim2.fromOffset(14, 0), Enum.Font.GothamBold, Color3.fromRGB(220, 232, 255)).TextXAlignment = Enum.TextXAlignment.Left
-local close = makeButton(top, "×", UDim2.fromOffset(32, 30), UDim2.new(1, -40, 0, 9), Color3.fromRGB(135, 48, 58))
+local title = label(header, "⚔  BLADE BALL", 16, COLORS.text, Enum.Font.GothamBold)
+title.Position = UDim2.fromOffset(14, 0)
+title.Size = UDim2.new(1, -50, 1, 0)
 
--- Trade mock window
-local trade = Instance.new("Frame")
-trade.Name = "MockTradeWindow"
-trade.Size = UDim2.new(1, -24, 0, 190)
-trade.Position = UDim2.fromOffset(12, 62)
-trade.BackgroundColor3 = Color3.fromRGB(29, 36, 52)
-trade.Parent = hub
-corner(trade, 11)
-stroke(trade, Color3.fromRGB(83, 105, 145), 1, 0.2)
-makeLabel(trade, "TRADE PREVIEW  ·  LOCAL DEMO", UDim2.new(1, -20, 0, 25), UDim2.fromOffset(10, 7), Enum.Font.GothamBold, Color3.fromRGB(170, 200, 255)).TextXAlignment = Enum.TextXAlignment.Left
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(30, 30)
+close.Position = UDim2.new(1, -38, 0, 9)
+close.BackgroundColor3 = COLORS.row
+close.Text = "×"
+close.TextSize = 22
+close.TextColor3 = COLORS.muted
+close.Font = Enum.Font.Gotham
+close.Parent = header
+corner(close, 8)
+close.MouseButton1Click:Connect(function() gui:Destroy() end)
 
-local slot = Instance.new("Frame")
-slot.Name = "SwordSlot"
-slot.Size = UDim2.fromOffset(130, 112)
-slot.Position = UDim2.fromOffset(12, 42)
-slot.BackgroundColor3 = Color3.fromRGB(19, 25, 38)
-slot.Parent = trade
-corner(slot, 9)
-stroke(slot, Color3.fromRGB(74, 91, 125), 1, 0.25)
-makeLabel(slot, "YOUR OFFER", UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 5), Enum.Font.GothamBold, Color3.fromRGB(150, 165, 195)).TextSize = 10
-local swordIcon = makeLabel(slot, "⚔", UDim2.new(1, 0, 0, 52), UDim2.fromOffset(0, 25), Enum.Font.GothamBold, Color3.fromRGB(255, 210, 110))
-swordIcon.TextSize = 36
-local swordName = makeLabel(slot, "No sword", UDim2.new(1, -8, 0, 22), UDim2.fromOffset(4, 82), Enum.Font.GothamBold)
-swordName.TextSize = 11
-
-local other = Instance.new("Frame")
-other.Size = UDim2.fromOffset(130, 112)
-other.Position = UDim2.fromOffset(160, 42)
-other.BackgroundColor3 = Color3.fromRGB(19, 25, 38)
-other.Parent = trade
-corner(other, 9)
-stroke(other, Color3.fromRGB(74, 91, 125), 1, 0.25)
-makeLabel(other, "OTHER PLAYER", UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 5), Enum.Font.GothamBold, Color3.fromRGB(150, 165, 195)).TextSize = 10
-makeLabel(other, "?", UDim2.new(1, 0, 0, 52), UDim2.fromOffset(0, 25), Enum.Font.GothamBold, Color3.fromRGB(150, 165, 195)).TextSize = 34
-makeLabel(other, "Waiting...", UDim2.new(1, -8, 0, 22), UDim2.fromOffset(4, 82), Enum.Font.GothamBold).TextSize = 11
-
-local status = makeLabel(trade, "Trade state: empty", UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 164), Enum.Font.Gotham, Color3.fromRGB(170, 185, 210))
-status.TextSize = 11
-status.TextXAlignment = Enum.TextXAlignment.Left
-
--- Demonstration controls
-makeLabel(hub, "DEMO CONTROLS", UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 263), Enum.Font.GothamBold, Color3.fromRGB(160, 180, 215)).TextXAlignment = Enum.TextXAlignment.Left
-local addBtn = makeButton(hub, "ADD SWORD", UDim2.fromOffset(145, 36), UDim2.fromOffset(12, 289), Color3.fromRGB(48, 91, 145))
-local removeBtn = makeButton(hub, "REMOVE SWORD", UDim2.fromOffset(145, 36), UDim2.fromOffset(173, 289), Color3.fromRGB(105, 65, 75))
-local freezeBtn = makeButton(hub, "FREEZE DISPLAY", UDim2.new(1, -24, 0, 40), UDim2.fromOffset(12, 335), Color3.fromRGB(154, 73, 53))
-
-local hint = makeLabel(hub, "Freeze giữ nguyên hình trade demo; các nút phía dưới vẫn chạy.", UDim2.new(1, -24, 0, 18), UDim2.fromOffset(12, 377), Enum.Font.Gotham, Color3.fromRGB(130, 145, 175))
-hint.TextSize = 10
-hint.TextWrapped = true
-
--- Frozen visual layer: a clone of the mock trade window placed above it.
-local frozenLayer
-local frozen = false
-local hasSword = false
-local swordNames = {"Celestial Sword", "Solar Flare", "Frostbite", "Nebula Blade", "Crimson Edge"}
-local swordIndex = 0
-
-local function setFrozen(on)
-    frozen = on
-    if frozenLayer then
-        frozenLayer:Destroy()
-        frozenLayer = nil
-    end
-    if on then
-        frozenLayer = trade:Clone()
-        frozenLayer.Name = "FrozenTradeSnapshot"
-        frozenLayer.Position = trade.Position
-        frozenLayer.Size = trade.Size
-        frozenLayer.AnchorPoint = trade.AnchorPoint
-        frozenLayer.ZIndex = 20
-        for _, d in ipairs(frozenLayer:GetDescendants()) do
-            if d:IsA("GuiObject") then
-                d.ZIndex = d.ZIndex + 20
-            end
-        end
-        frozenLayer.Parent = hub
-        frozenLayer.Active = true
-        frozenLayer.Selectable = true
-        freezeBtn.Text = "UNFREEZE DISPLAY"
-        freezeBtn.BackgroundColor3 = Color3.fromRGB(49, 125, 91)
-        status.Text = "Trade state: display frozen (demo)"
-    else
-        freezeBtn.Text = "FREEZE DISPLAY"
-        freezeBtn.BackgroundColor3 = Color3.fromRGB(154, 73, 53)
-        status.Text = hasSword and "Trade state: sword offered (demo)" or "Trade state: empty"
-    end
-end
-
-addBtn.MouseButton1Click:Connect(function()
-    hasSword = true
-    swordIndex = (swordIndex % #swordNames) + 1
-    swordName.Text = swordNames[swordIndex]
-    swordIcon.Text = "⚔"
-    swordIcon.TextColor3 = Color3.fromRGB(255, 210, 110)
-    status.Text = "Trade state: sword offered (demo)"
-end)
-
-removeBtn.MouseButton1Click:Connect(function()
-    hasSword = false
-    swordName.Text = "No sword"
-    swordIcon.Text = "＋"
-    swordIcon.TextColor3 = Color3.fromRGB(145, 160, 185)
-    status.Text = "Trade state: sword removed (demo)"
-end)
-
-freezeBtn.MouseButton1Click:Connect(function()
-    setFrozen(not frozen)
-end)
-
-close.MouseButton1Click:Connect(function()
-    gui:Destroy()
-end)
-
--- Drag the hub by its title bar.
+-- Dragging
 do
-    local dragging = false
-    local dragStart, startPos
-    top.InputBegan:Connect(function(input)
+    local dragging, dragInput, dragStart, startPos
+    header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragStart = input.Position
-            startPos = hub.Position
+            startPos = main.Position
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then dragging = false end
             end)
         end
     end)
+    header.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
     game:GetService("UserInputService").InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
-            hub.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
 end
+
+local body = Instance.new("Frame")
+body.BackgroundTransparency = 1
+body.Position = UDim2.fromOffset(12, 58)
+body.Size = UDim2.new(1, -24, 1, -70)
+body.Parent = main
+
+local function makeButton(text, y)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, 0, 0, 38)
+    b.Position = UDim2.fromOffset(0, y)
+    b.BackgroundColor3 = COLORS.row
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.TextColor3 = COLORS.text
+    b.TextSize = 13
+    b.Font = Enum.Font.GothamMedium
+    b.AutoButtonColor = false
+    b.Parent = body
+    corner(b, 8)
+    b.MouseEnter:Connect(function()
+        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.rowHover}):Play()
+    end)
+    b.MouseLeave:Connect(function()
+        TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.row}):Play()
+    end)
+    return b
+end
+
+local selectButton = makeButton("Select Player                         ▾", 0)
+
+local freezeRow = Instance.new("Frame")
+freezeRow.Size = UDim2.new(1, 0, 0, 38)
+freezeRow.Position = UDim2.fromOffset(0, 48)
+freezeRow.BackgroundColor3 = COLORS.row
+freezeRow.BorderSizePixel = 0
+freezeRow.Parent = body
+corner(freezeRow, 8)
+
+local freezeText = label(freezeRow, "Freeze Trade", 13, COLORS.text, Enum.Font.GothamMedium)
+freezeText.Position = UDim2.fromOffset(12, 0)
+freezeText.Size = UDim2.new(1, -65, 1, 0)
+
+local freezeToggle = Instance.new("TextButton")
+freezeToggle.Size = UDim2.fromOffset(42, 22)
+freezeToggle.Position = UDim2.new(1, -52, 0.5, -11)
+freezeToggle.BackgroundColor3 = Color3.fromRGB(91, 94, 105)
+freezeToggle.Text = ""
+freezeToggle.Parent = freezeRow
+corner(freezeToggle, 11)
+local freezeKnob = Instance.new("Frame")
+freezeKnob.Size = UDim2.fromOffset(16, 16)
+freezeKnob.Position = UDim2.fromOffset(3, 3)
+freezeKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+freezeKnob.Parent = freezeToggle
+corner(freezeKnob, 8)
+
+local boothRow = Instance.new("Frame")
+boothRow.Size = UDim2.new(1, 0, 0, 38)
+boothRow.Position = UDim2.fromOffset(0, 96)
+boothRow.BackgroundColor3 = COLORS.row
+boothRow.BorderSizePixel = 0
+boothRow.Parent = body
+corner(boothRow, 8)
+
+local boothText = label(boothRow, "Purchase Booth", 13, COLORS.text, Enum.Font.GothamMedium)
+boothText.Position = UDim2.fromOffset(12, 0)
+boothText.Size = UDim2.new(1, -65, 1, 0)
+
+local boothToggle = Instance.new("TextButton")
+boothToggle.Size = UDim2.fromOffset(42, 22)
+boothToggle.Position = UDim2.new(1, -52, 0.5, -11)
+boothToggle.BackgroundColor3 = Color3.fromRGB(91, 94, 105)
+boothToggle.Text = ""
+boothToggle.Parent = boothRow
+corner(boothToggle, 11)
+local boothKnob = Instance.new("Frame")
+boothKnob.Size = UDim2.fromOffset(16, 16)
+boothKnob.Position = UDim2.fromOffset(3, 3)
+boothKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+boothKnob.Parent = boothToggle
+corner(boothKnob, 8)
+
+local feedTitle = label(body, "Recent activity", 11, COLORS.muted, Enum.Font.GothamBold)
+feedTitle.Position = UDim2.fromOffset(2, 146)
+feedTitle.Size = UDim2.new(1, -4, 0, 18)
+
+local feed = Instance.new("Frame")
+feed.Position = UDim2.fromOffset(0, 168)
+feed.Size = UDim2.new(1, 0, 0, 80)
+feed.BackgroundColor3 = COLORS.header
+feed.BorderSizePixel = 0
+feed.Parent = body
+corner(feed, 8)
+
+local feedLayout = Instance.new("UIListLayout")
+feedLayout.Padding = UDim.new(0, 3)
+feedLayout.SortOrder = Enum.SortOrder.LayoutOrder
+feedLayout.Parent = feed
+
+local feedPadding = Instance.new("UIPadding")
+feedPadding.PaddingTop = UDim.new(0, 7)
+feedPadding.PaddingLeft = UDim.new(0, 9)
+feedPadding.PaddingRight = UDim.new(0, 7)
+feedPadding.Parent = feed
+
+local feedLines = {}
+local function addActivity(text)
+    local line = label(feed, text, 11, COLORS.muted)
+    line.Size = UDim2.new(1, -4, 0, 18)
+    table.insert(feedLines, line)
+    while #feedLines > 3 do
+        local first = table.remove(feedLines, 1)
+        first:Destroy()
+    end
+end
+addActivity("Waiting for activity...")
+
+-- Player picker with Roblox headshots for everyone currently in this server.
+local picker = Instance.new("Frame")
+picker.Name = "PlayerPicker"
+picker.Size = UDim2.fromOffset(285, 240)
+picker.Position = UDim2.new(0, 24, 0.32, 340)
+picker.BackgroundColor3 = COLORS.panel
+picker.BorderSizePixel = 0
+picker.Visible = false
+picker.Parent = gui
+corner(picker, 10)
+stroke(picker, Color3.fromRGB(91, 100, 125), 0.2)
+
+local pickerTitle = label(picker, "PLAYERS IN THIS SERVER", 11, COLORS.muted, Enum.Font.GothamBold)
+pickerTitle.Position = UDim2.fromOffset(12, 8)
+pickerTitle.Size = UDim2.new(1, -24, 0, 22)
+
+local playerScroll = Instance.new("ScrollingFrame")
+playerScroll.Position = UDim2.fromOffset(8, 34)
+playerScroll.Size = UDim2.new(1, -16, 1, -42)
+playerScroll.BackgroundTransparency = 1
+playerScroll.BorderSizePixel = 0
+playerScroll.ScrollBarThickness = 3
+playerScroll.CanvasSize = UDim2.new()
+playerScroll.Parent = picker
+
+local playerLayout = Instance.new("UIListLayout")
+playerLayout.Padding = UDim.new(0, 5)
+playerLayout.Parent = playerScroll
+
+local selectedPlayerName = nil
+local function refreshPlayers()
+    for _, child in ipairs(playerScroll:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local item = Instance.new("TextButton")
+        item.Size = UDim2.new(1, -5, 0, 42)
+        item.BackgroundColor3 = COLORS.row
+        item.BorderSizePixel = 0
+        item.Text = ""
+        item.Parent = playerScroll
+        corner(item, 7)
+
+        local avatar = Instance.new("ImageLabel")
+        avatar.Size = UDim2.fromOffset(32, 32)
+        avatar.Position = UDim2.fromOffset(6, 5)
+        avatar.BackgroundColor3 = COLORS.header
+        avatar.BorderSizePixel = 0
+        avatar.Parent = item
+        corner(avatar, 16)
+
+        task.spawn(function()
+            local ok, image = pcall(function()
+                return Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+            end)
+            if ok and avatar.Parent then avatar.Image = image end
+        end)
+
+        local name = label(item, plr.DisplayName, 12, COLORS.text, Enum.Font.GothamMedium)
+        name.Position = UDim2.fromOffset(46, 3)
+        name.Size = UDim2.new(1, -52, 0, 19)
+        local username = label(item, "@" .. plr.Name, 10, COLORS.muted)
+        username.Position = UDim2.fromOffset(46, 21)
+        username.Size = UDim2.new(1, -52, 0, 16)
+
+        item.MouseButton1Click:Connect(function()
+            selectedPlayerName = plr.Name
+            selectButton.Text = plr.DisplayName .. "  ▾"
+            picker.Visible = false
+            addActivity("Selected " .. plr.DisplayName)
+        end)
+    end
+    task.defer(function()
+        playerScroll.CanvasSize = UDim2.fromOffset(0, playerLayout.AbsoluteContentSize.Y + 8)
+    end)
+end
+
+selectButton.MouseButton1Click:Connect(function()
+    refreshPlayers()
+    picker.Visible = not picker.Visible
+end)
+Players.PlayerAdded:Connect(refreshPlayers)
+Players.PlayerRemoving:Connect(refreshPlayers)
+
+local freezeOn = false
+freezeToggle.MouseButton1Click:Connect(function()
+    freezeOn = not freezeOn
+    TweenService:Create(freezeToggle, TweenInfo.new(0.15), {
+        BackgroundColor3 = freezeOn and COLORS.accent or Color3.fromRGB(91, 94, 105)
+    }):Play()
+    TweenService:Create(freezeKnob, TweenInfo.new(0.15), {
+        Position = freezeOn and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
+    }):Play()
+    -- This toggle only marks the local demo state; it cannot freeze the game's real trade UI.
+    addActivity(freezeOn and "Display hold enabled (demo)" or "Display hold disabled")
+end)
+
+local boothOn = false
+local boothLoopId = 0
+local names = {"Alex", "Noah", "Mia", "Oliver", "Liam", "Ava", "Ethan", "Sophia", "Lucas", "Ella"}
+local items = {"Sword", "Emote", "Effect", "Explosion"}
+boothToggle.MouseButton1Click:Connect(function()
+    boothOn = not boothOn
+    boothLoopId += 1
+    local thisLoop = boothLoopId
+    TweenService:Create(boothToggle, TweenInfo.new(0.15), {
+        BackgroundColor3 = boothOn and COLORS.green or Color3.fromRGB(91, 94, 105)
+    }):Play()
+    TweenService:Create(boothKnob, TweenInfo.new(0.15), {
+        Position = boothOn and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
+    }):Play()
+    if boothOn then
+        task.spawn(function()
+            while boothOn and boothLoopId == thisLoop and gui.Parent do
+                task.wait(math.random(3, 7))
+                if not boothOn or boothLoopId ~= thisLoop then break end
+                local buyer = names[math.random(1, #names)]
+                local item = items[math.random(1, #items)]
+                addActivity(buyer .. " purchased " .. item)
+                -- Optional local sound: set this to an audio asset you have permission to use.
+                -- Example format: "rbxassetid://YOUR_AUDIO_ID"
+                local purchaseSoundId = ""
+                if purchaseSoundId ~= "" then
+                    local sound = Instance.new("Sound")
+                    sound.SoundId = purchaseSoundId
+                    sound.Volume = 0.45
+                    sound.Parent = SoundService
+                    sound:Play()
+                    sound.Ended:Connect(function() sound:Destroy() end)
+                end
+            end
+        end)
+    else
+        addActivity("Purchase Booth stopped")
+    end
+end)
+
+gui.Destroying:Connect(function()
+    boothOn = false
+end)
